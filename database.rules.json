@@ -57,6 +57,20 @@
           ".write": "auth != null && root.child('editors/' + $id + '/' + auth.uid).exists()",
           ".validate": "newData.hasChildren(['json', 'u']) && newData.child('json').isString() && newData.child('json').val().length < 20000"
         },
+        "live": {
+          ".write": "auth != null && root.child('editors/' + $id + '/' + auth.uid).exists()",
+          ".validate": "newData.hasChildren(['f', 'u'])",
+          "f": { ".validate": "newData.val() === 7 || newData.val() === 8" },
+          "u": { ".validate": "newData.isNumber()" },
+          "d": { ".validate": "newData.isString() && newData.val().length < 100" },
+          "n": {
+            "$slot": { ".validate": "$slot.matches(/^s[0-7]$/) && newData.isString() && newData.val().length <= 200" }
+          },
+          "s": {
+            "$match": { ".validate": "$match.matches(/^m[0-9]{1,2}$/) && newData.isString() && newData.val().length < 200" }
+          },
+          "$other": { ".validate": false }
+        },
         "$other": {
           ".validate": false
         }

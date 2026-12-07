@@ -437,7 +437,7 @@
         const current = bkey ? await GMBracket.read(target.bracket) : null;
         if (!current) throw new Error('no bracket');
         await GMBracket.claim(target.bracket, bkey);
-        await GMBracket.save(target.bracket, { ...current, draw2 });
+        await GMBracket.patch(target.bracket, { draw2 });
         location.href = GMBracket.link(target.bracket);
       } catch (e) {
         notice('Không đưa được vào sơ đồ thi đấu. Kiểm tra mạng và link sửa sơ đồ rồi thử lại.');
@@ -498,7 +498,7 @@
           const current = key ? await GMBracket.read(where) : null;
           if (!current) throw new Error('no bracket');
           await GMBracket.claim(where, key);
-          await GMBracket.save(where, { ...current, draw2: handoff.draw2 });
+          await GMBracket.patch(where, { draw2: handoff.draw2 });
           location.href = GMBracket.link(where);
           return;
         }

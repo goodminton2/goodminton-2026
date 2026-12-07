@@ -1,9 +1,46 @@
-// Shared bracket on Firebase. Everyone can read brackets/<id>/state; only devices that
-// proved the bracket's secret key (editors/<id>/<uid>) may write it. The key itself lives
-// under keys/<id>, which nobody can read; the rules compare against it.
+// Shared bracket on Firebase. Everyone can read brackets/<id>; only devices that proved the
+// bracket's secret key (editors/<id>/<uid>) may write it. The key itself lives under keys/<id>,
+// which nobody can read; the rules compare against it.
+// brackets/<id>/live keeps each team name (n/s<slot>) and each match score (s/m<match>) as its own
+// child, so editors changing different matches at the same time never overwrite each other.
+// Older brackets kept the whole state as one JSON string in brackets/<id>/state; the first edit
+// copies them over to live.
 window.GMBracket = (() => {
   const LAST = 'gm-bracket-last';
   let db = null, auth = null;
+  const migrated = new Set();
+
+  function encode(state) {
+    const live = { f: state?.format === 7 ? 7 : 8, u: firebase.database.ServerValue.TIMESTAMP };
+    const n = {}, s = {};
+    (state?.names ?? []).forEach((name, slot) => { if (name) n['s' + slot] = name; });
+    for (const [match, score] of Object.entries(state?.scores ?? {})) {
+      if (score?.values?.some(Boolean)) s['m' + match] = JSON.stringify(score);
+    }
+    if (Object.keys(n).length) live.n = n;
+    if (Object.keys(s).length) live.s = s;
+    if (Array.isArray(state?.draw2)) live.d = JSON.stringify(state.draw2);
+    return live;
+  }
+
+  function decode(live) {
+    const names = Array.from({ length: 8 }, (_, slot) => live.n?.['s' + slot] ?? '');
+    const scores = {};
+    for (const [key, json] of Object.entries(live.s ?? {})) {
+      try { scores[key.slice(1)] = JSON.parse(json); } catch (e) {}
+    }
+    let draw2 = null;
+    try { draw2 = live.d ? JSON.parse(live.d) : null; } catch (e) {}
+    return { format: live.f === 7 ? 7 : 8, names, scores, draw2 };
+  }
+
+  function fromSnapshot(bracket) {
+    if (bracket?.live) return decode(bracket.live);
+    if (bracket?.state?.json) {
+      try { return JSON.parse(bracket.state.json); } catch (e) {}
+    }
+    return null;
+  }
 
   function randomString(len) {
     const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -77,17 +114,35 @@ window.GMBracket = (() => {
       throw new Error('create failed');
     },
     claim,
+    // Replaces the whole bracket: a new set of teams, or a format change that clears the scores.
     async save(id, state) {
-      await db.ref(`brackets/${id}/state`).set({ json: JSON.stringify(state), u: firebase.database.ServerValue.TIMESTAMP });
+      await db.ref(`brackets/${id}/live`).set(encode(state));
+      migrated.add(id);
+    },
+    // Writes only what changed: part.names {slot: name}, part.scores {match: score or null}, part.draw2.
+    async patch(id, part) {
+      if (!migrated.has(id)) {
+        const bracket = (await db.ref(`brackets/${id}`).once('value')).val();
+        if (!bracket?.live && bracket?.state) await this.save(id, fromSnapshot(bracket));
+        migrated.add(id);
+      }
+      const updates = { u: firebase.database.ServerValue.TIMESTAMP };
+      for (const [slot, name] of Object.entries(part.names ?? {})) updates['n/s' + slot] = name || null;
+      for (const [match, score] of Object.entries(part.scores ?? {})) {
+        updates['s/m' + match] = score?.values?.some(Boolean) ? JSON.stringify(score) : null;
+      }
+      if ('draw2' in part) updates.d = Array.isArray(part.draw2) ? JSON.stringify(part.draw2) : null;
+      await db.ref(`brackets/${id}/live`).update(updates);
     },
     async read(id) {
-      const v = (await db.ref(`brackets/${id}/state`).once('value')).val();
-      return v ? JSON.parse(v.json) : null;
+      return fromSnapshot((await db.ref(`brackets/${id}`).once('value')).val());
     },
     watch(id, cb) {
-      db.ref(`brackets/${id}/state`).on('value',
-        s => { const v = s.val(); cb(v ? JSON.parse(v.json) : null); },
-        () => cb(undefined));
+      db.ref(`brackets/${id}`).on('value', s => {
+        const bracket = s.val();
+        if (bracket?.live) migrated.add(id);
+        cb(fromSnapshot(bracket));
+      }, () => cb(undefined));
     },
     link(id, key) {
       const url = new URL('bracket.html', location.href);
