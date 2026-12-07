@@ -655,7 +655,9 @@
         dirty.scores.forEach(id => { part.scores[id] = scores[id] ?? null; });
         dirty.names.clear();
         dirty.scores.clear();
-        GMBracket.patch(live, part).catch(() => status('Không lưu được lên máy chủ. Kiểm tra mạng rồi nhập lại.', true));
+        // A bracket-store.js without patch() only knows how to replace the whole bracket.
+        const write = GMBracket.patch ? GMBracket.patch(live, part) : GMBracket.save(live, snapshot());
+        write.catch(() => status('Không lưu được lên máy chủ. Kiểm tra mạng rồi nhập lại.', true));
       }, 300);
       return;
     }
